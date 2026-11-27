@@ -5,8 +5,8 @@ Application de webradio pour Android (Kotlin, Jetpack Compose, Media3/ExoPlayer)
 - Aucune publicité
 - Aucun traceur, aucune analytique, aucun compte
 - Aucun envoi de données : l'app ne contacte que les serveurs des flux audio que vous choisissez
-- Permissions : Internet, service de lecture en arrière-plan, notification de lecture
-- Sauvegarde cloud Android désactivée (`allowBackup=false`)
+- Permissions : Internet, service de lecture en arrière-plan, maintien en éveil pendant l'écoute (WAKE_LOCK), notification de lecture, réveil (alarme exacte, et RECEIVE_BOOT_COMPLETED pour le reprogrammer après un redémarrage)
+- Sauvegarde cloud Android désactivée (`allowBackup=false`) ; le service de lecture n'est pas exporté : aucune autre application ne peut lui envoyer d'ordre
 
 ## Ouvrir et lancer
 
@@ -31,14 +31,22 @@ et plus de mémoire). Si elle persiste :
    antivirus n'isole pas le dossier du projet ni `C:\Users\<vous>\.gradle`.
 5. Puis **Build > Clean Project** et **Build > Rebuild Project**.
 
+## Icône de l'application
+
+Radio-cassette rétro (violet, rose, turquoise, orange, jaune) aux formes arrondies et aux contours épais,
+dessinée en vecteurs : `res/drawable/ic_launcher_background.xml` et `ic_launcher_foreground.xml`,
+assemblées en icône adaptative dans `res/mipmap-anydpi-v26/ic_launcher.xml` (Android 8+).
+`icone_radio_512.png`, à la racine du projet, est la même icône en 512 x 512 pour une éventuelle publication.
+
 ## Fonctions
 
 - Favoris : touchez le cœur d'une station (ou celui du lecteur en bas) pour la retrouver dans l'onglet
   « ⭐ Favoris », quel que soit son pays, y compris celles de l'onglet Monde. Les favoris restent
   uniquement sur l'appareil. L'app s'ouvre sur Favoris s'il y en a, sinon sur France.
-- Interface : thème sombre « nuit violette » ou clair « crème » (suit le téléphone), pastilles de pays,
+- Interface : thème clair lumineux par défaut (fond blanc bleuté, accent indigo) ; l'interrupteur « Thème sombre » des Paramètres bascule vers un thème sombre « nuit violette » (choix mémorisé). Pastilles de pays,
   cartes de stations, lecteur flottant en bas avec gros bouton lecture/pause et barres animées pendant l'écoute.
 
+- Onglets des pays : si l'annuaire est activé (onglet Monde), les radios de l'annuaire pour ce pays (jusqu'à 100, sans doublon) s'affichent à la suite de la liste intégrée. Sans l'annuaire, seule la liste intégrée apparaît (aucune requête).
 - Plus de 70 stations publiques classées par pays dans des onglets (drapeau + nom) : France, Royaume-Uni, États-Unis, Allemagne, Suisse, Belgique, Pays-Bas, Italie, Autriche, Suède, Australie, Japon, et un onglet « Mes stations »
 - Radios publiques ou indépendantes dont le flux est offert à l'écoute gratuite par leur diffuseur (BBC, Radio France, SRG SSR, RTBF, NPO, RAI, ORF, Sveriges Radio, ABC, Deutschlandfunk, SomaFM, Radio Paradise, KEXP...). « Libre de droits » ne s'applique pas à leur musique : l'app ne fait que lire les flux officiels, sans les copier ni les enregistrer
 - Certaines chaînes sont limitées à leur pays (ex. plusieurs chaînes BBC nationales)
@@ -48,6 +56,13 @@ et plus de mémoire). Si elle persiste :
   permet d'inclure les flux `http` non chiffrés (plus de stations, moins sécurisé). L'app l'autorise donc
   techniquement (`usesCleartextTraffic="true"`) ; remettez-le à `false` si vous n'utilisez jamais cette option.
   Les stations de l'annuaire sont communautaires : certaines peuvent être hors service.
+- Réparer le lien : si un flux ne marche plus (« Flux indisponible »), touchez « Réparer » dans le lecteur. Même sans activer l'annuaire, le bouton est une action volontaire : l'app demande à radio-browser.info les adresses à jour d'UNE station (nom et pays envoyés, rien d'autre), essaie la plus populaire et, si elle joue, la garde sur l'appareil (touchez encore « Réparer » pour tester la suivante).  Rien n'est envoyé tant que vous ne touchez pas « Réparer ». Les flux http ne sont proposés que si l'option http est activée dans les Paramètres.
+- Paramètres (icône ⚙️ en haut à droite) : un seul écran, organisé en sections : Apparence (thème clair/sombre), Sources et confidentialité (annuaire mondial, flux http), Logos des stations (afficher, récupérer, vider le cache) et À propos (image, version, lien https://github.com/Renaf2/WebRadio, ouvert dans le navigateur uniquement si vous le touchez). Les options réseau sont désactivées par défaut et chacune explique ce qui est envoyé, et à qui.
+- Titre en cours : quand la radio envoie « Artiste - Titre » dans son flux (métadonnées ICY), il s'affiche sous le nom de la station dans le lecteur et dans la notification. Rien n'est cherché sur Internet ; sans métadonnées, l'app affiche « En lecture ».
+- Minuteur de sommeil : bouton ⏱ dans le lecteur du bas (15, 30, 45, 60 ou 90 minutes) ; il affiche le temps restant et la radio se met en pause toute seule, même écran éteint. Un autre appui permet de l'annuler.
+- Recherche : champ « Rechercher une radio » en haut des listes ; il cherche par nom (sans tenir compte des accents) dans les favoris, les onglets et les pays de l'annuaire déjà chargés.
+- Tri des favoris : flèches ▲ ▼ sur chaque favori pour le déplacer, et bouton « Trier de A à Z ».
+- Réveil radio (Paramètres > Réveil radio) : heure, jours de répétition (aucun = une seule fois) et radio au choix (favoris en tête). Programmé auprès d'Android (AlarmManager.setAlarmClock ; permissions USE_EXACT_ALARM / SCHEDULE_EXACT_ALARM pour sonner à l'heure exacte), il se relance au redémarrage du téléphone. Si le flux ne répond pas, la sonnerie d'alarme du téléphone prend le relais. Lien « Écouter la radio choisie maintenant » pour vérifier la radio. Sur Xiaomi, Huawei, Samsung… autorisez le démarrage automatique et retirez l'app de l'économie de batterie.
 - Logo (ou pastille d'initiales) devant chaque nom
 - Lecture en arrière-plan, écran éteint, avec notification et commandes (écran de verrouillage, casque Bluetooth)
 - Ajout / suppression de vos propres stations (URL en `https://`), stockées uniquement sur l'appareil
@@ -56,15 +71,18 @@ et plus de mémoire). Si elle persiste :
 
 Les logos sont gérés 100 % en local (aucune requête réseau, rien n'est téléchargé) :
 
-- **Logos fournis par les stations (option, désactivée par défaut)** : dans l'onglet « Monde », l'interrupteur
-  « Afficher les logos des stations » affiche pour chaque radio l'icône que son propre site publie
+- **Logos fournis par les stations (option, désactivée par défaut)** : dans les Paramètres (⚙️), l'interrupteur
+  « Logos des stations » affiche pour chaque radio l'icône que son propre site publie
   (indiquée par l'annuaire). Chaque logo est téléchargé une seule fois depuis le site de la radio
   (même destinataire que le flux audio, jamais un service tiers, jamais Google), puis gardé dans le
   cache de l'app ; le bouton « Vider le cache des logos » l'efface. Sans cette option, aucun logo
   n'est téléchargé. Les logos restent la propriété de leurs radios : usage personnel conseillé ; en cas de
   publication de l'app, demandez l'accord des diffuseurs.
-- Par défaut (ou si aucun logo n'est disponible), chaque station affiche un badge style BD / cartoon dessiné en code (`Cartoon.kt`) :
-  forme variable (rond, carré arrondi, explosion), contour épais, ombre portée, reflet et un pictogramme original selon le genre (saxophone pour le jazz, guitare pour le rock, violon pour le classique, platine DJ pour l'électro, cassette pour le rétro, radio-cassette pour le hip-hop, journal pour l'info, micro, globe, soleil, lune, piano, vinyle, casque, étoile...). Les règles de choix sont dans `GLYPH_RULES` de `Cartoon.kt`,
+- Logos dans les onglets des pays et les favoris : quand l'option est active, l'app retient sur l'appareil les logos
+  vus dans l'onglet Monde (par nom de station) et les réutilise partout. Le bouton « Récupérer les logos de mes onglets »
+  (Paramètres) charge en une fois les listes des pays de vos onglets. Le bouton « Vider le cache des logos » efface tout.
+- Par défaut (ou si aucun logo n'est disponible), chaque station affiche une tuile « app » moderne dessinée en code (`Cartoon.kt`) :
+  carré arrondi à la couleur de la station (léger dégradé, ombre douce) et pictogramme plat net avec une touche d'accent, choisi selon le genre (saxophone pour le jazz, guitare pour le rock, violon pour le classique, platine DJ pour l'électro, cassette pour le rétro, radio-cassette pour le hip-hop, journal pour l'info, micro, globe, soleil, lune, piano, vinyle, casque, étoile...). Les règles de choix sont dans `GLYPH_RULES` de `Cartoon.kt`,
   dans la couleur principale de la station. Les couleurs sont approximatives : modifiez-les dans
   la fonction `brandColor` de `Cartoon.kt`.
 - Pour afficher le vrai logo d'une station, créez le dossier `app/src/main/res/drawable-nodpi/` et
@@ -88,4 +106,4 @@ retirez la vérification `https://` dans `AddStationDialog` (`MainActivity.kt`).
 
 ## Idées d'évolution
 
-Minuteur de sommeil, favoris, affichage du titre en cours (métadonnées ICY).
+Export/import des favoris dans un fichier, recherche de stations dans tout l'annuaire.
