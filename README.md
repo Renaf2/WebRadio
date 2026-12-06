@@ -67,6 +67,24 @@ assemblées en icône adaptative dans `res/mipmap-anydpi-v26/ic_launcher.xml` (A
 - Lecture en arrière-plan, écran éteint, avec notification et commandes (écran de verrouillage, casque Bluetooth)
 - Ajout / suppression de vos propres stations (URL en `https://`), stockées uniquement sur l'appareil
 
+## Lecteur de musique (bouton « Musique » à côté du titre)
+
+Touchez « Musique » près du titre (ou glissez le titre) pour passer en mode musique ; « WebRadio » ramène aux radios.
+
+Lit la musique de votre téléphone : MP3, AAC / M4A, FLAC, OGG, Opus, WAV, AMR, MKA, WebM audio (WMA et AIFF ne sont pas lus par Android).
+
+- « Ajouter un dossier » (sous-dossiers inclus) ou « Ajouter des fichiers » via le sélecteur de fichiers d'Android : aucune permission de stockage, l'app ne voit que ce que vous lui donnez.
+- Titres, artistes, albums et durées sont lus dans les étiquettes des fichiers ; la liste est gardée dans un fichier privé de l'app.
+- Lecteur : progression, précédent / suivant, aléatoire, répétition (tout / un morceau), recherche, lecture en arrière-plan avec notification.
+- « Vider » oublie la liste et rend les accès ; vos fichiers ne sont jamais modifiés. Rien n'est envoyé.
+
+## Fiabilité, réveil, reprise et sauvegarde
+
+- **Reconnexion automatique** : si le réseau coupe (Wi-Fi → 4G, tunnel…), la radio réessaie seule pendant environ 2 minutes (délais croissants), écran éteint compris.
+- **Réveil en douceur** (réglable) : le volume monte en 30 s, et le volume « médias » est relevé à 40 % minimum s'il est plus bas. Une notification propose « Répéter 10 min » et « Arrêter ».
+- **Reprise** : à la réouverture, la dernière radio est prête dans le lecteur (un appui sur lecture la lance) ; en mode Musique, « Reprendre » relance le dernier morceau là où il s'était arrêté. Ces informations restent sur l'appareil.
+- **Sauvegarde** (Paramètres) : favoris, stations ajoutées, réglages et réveil vers un fichier .json de votre choix, et restauration depuis ce fichier. Rien n'est envoyé nulle part.
+
 ## Logos des stations
 
 Les logos sont gérés 100 % en local (aucune requête réseau, rien n'est téléchargé) :
@@ -106,4 +124,8 @@ retirez la vérification `https://` dans `AddStationDialog` (`MainActivity.kt`).
 
 ## Idées d'évolution
 
-Export/import des favoris dans un fichier, recherche de stations dans tout l'annuaire.
+Recherche de stations dans tout l'annuaire, pochettes d'album et navigation par artiste / album dans le lecteur de musique, égaliseur, raccourcis des favoris sur l'icône.
+
+## Licence
+
+MIT, voir le fichier LICENSE. Les logos et noms des radios appartiennent à leurs propriétaires respectifs.

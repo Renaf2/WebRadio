@@ -192,6 +192,99 @@ class StationStore(context: Context) {
         prefs.edit().putString(KEY, arr.toString()).apply()
     }
 
+    // ----- Sauvegarde / restauration : fichier choisi par l'utilisateur, rien ne quitte l'appareil -----
+
+    fun exportJson(alarm: AlarmStore): String {
+        val repairs = JSONObject()
+        repairPrefs.all.forEach { (k, v) -> if (v is String) repairs.put(k, v) }
+        return JSONObject()
+            .put("app", "WebRadio")
+            .put("version", 1)
+            .put("favorites", JSONArray(favPrefs.getString("list", "[]") ?: "[]"))
+            .put("custom", JSONArray(prefs.getString(KEY, "[]") ?: "[]"))
+            .put("repairs", repairs)
+            .put(
+                "settings",
+                JSONObject().put("dark", darkTheme()).put("directory", directoryEnabled())
+                    .put("allowHttp", allowHttp()).put("logos", logosEnabled()),
+            )
+            .put(
+                "alarm",
+                JSONObject().put("enabled", alarm.enabled).put("hour", alarm.hour).put("minute", alarm.minute)
+                    .put("days", alarm.days).put("name", alarm.stationName).put("url", alarm.stationUrl)
+                    .put("gentle", alarm.gentle),
+            )
+            .toString(2)
+    }
+
+    /** Remplace favoris, stations perso, réglages et réveil par ceux du fichier. false si le fichier n'est pas une sauvegarde WebRadio. */
+    fun importJson(text: String, alarm: AlarmStore): Boolean {
+        val o = try {
+            JSONObject(text)
+        } catch (e: Exception) {
+            return false
+        }
+        if (o.optString("app") != "WebRadio") return false
+
+        fun okUrl(u: String) = u.length in 10..2000 && (u.startsWith("https://") || u.startsWith("http://"))
+
+        val favs = ArrayList<Station>()
+        o.optJSONArray("favorites")?.let { a ->
+            for (i in 0 until a.length()) {
+                val x = a.optJSONObject(i) ?: continue
+                val name = x.optString("name").trim().take(120)
+                val url = x.optString("url").trim()
+                if (name.isEmpty() || !okUrl(url)) continue
+                favs.add(
+                    Station(
+                        name, url, x.optString("id").take(60), x.optString("cc").take(2),
+                        x.optBoolean("custom"), x.optString("logo").takeIf { it.startsWith("https://") } ?: "",
+                    ),
+                )
+            }
+        }
+        val customs = ArrayList<Station>()
+        o.optJSONArray("custom")?.let { a ->
+            for (i in 0 until a.length()) {
+                val x = a.optJSONObject(i) ?: continue
+                val name = x.optString("name").trim().take(120)
+                val url = x.optString("url").trim()
+                if (name.isNotEmpty() && okUrl(url) && url.startsWith("https://")) {
+                    customs.add(Station(name, url, custom = true))
+                }
+            }
+        }
+        saveFavorites(favs.distinctBy { it.url }.take(2000))
+        save(customs.distinctBy { it.url }.take(2000))
+
+        val rep = repairPrefs.edit().clear()
+        o.optJSONObject("repairs")?.let { r ->
+            r.keys().forEach { k ->
+                val v = r.optString(k)
+                if (okUrl(k) && okUrl(v)) rep.putString(k, v)
+            }
+        }
+        rep.apply()
+
+        o.optJSONObject("settings")?.let { s ->
+            if (s.has("dark")) setDarkTheme(s.optBoolean("dark"))
+            if (s.has("directory")) setDirectoryEnabled(s.optBoolean("directory"))
+            if (s.has("allowHttp")) setAllowHttp(s.optBoolean("allowHttp"))
+            if (s.has("logos")) setLogosEnabled(s.optBoolean("logos"))
+        }
+        o.optJSONObject("alarm")?.let { a ->
+            val url = a.optString("url").trim()
+            alarm.hour = a.optInt("hour", 7).coerceIn(0, 23)
+            alarm.minute = a.optInt("minute", 0).coerceIn(0, 59)
+            alarm.days = a.optInt("days", 0).coerceIn(0, 127)
+            alarm.stationName = a.optString("name").take(120)
+            alarm.stationUrl = if (okUrl(url)) url else ""
+            alarm.gentle = a.optBoolean("gentle", true)
+            alarm.enabled = a.optBoolean("enabled", false) && alarm.stationUrl.isNotBlank()
+        }
+        return true
+    }
+
     companion object {
         private const val KEY = "list"
 

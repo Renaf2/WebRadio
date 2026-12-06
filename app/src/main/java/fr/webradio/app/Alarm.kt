@@ -10,7 +10,7 @@ import java.util.Calendar
 
 /**
  * Réveil radio. Tout reste sur l'appareil : heure, jours et station sont dans les préférences de l'app,
- * et l'alarme est programmée auprès d'Android (AlarmManager.setAlarmClock, sans permission spéciale).
+ * et l'alarme est programmée auprès d'Android (AlarmManager.setAlarmClock, avec l'autorisation « alarmes et rappels »).
  * Rien n'est envoyé à qui que ce soit ; seul le flux de la radio choisie est ouvert à l'heure dite.
  */
 class AlarmStore(context: Context) {
@@ -40,10 +40,17 @@ class AlarmStore(context: Context) {
     var stationUrl: String
         get() = prefs.getString("url", "") ?: ""
         set(v) = prefs.edit().putString("url", v).apply()
+
+    /** Réveil en douceur : volume qui monte en 30 s, et volume média relevé s'il est trop bas. */
+    var gentle: Boolean
+        get() = prefs.getBoolean("gentle", true)
+        set(v) = prefs.edit().putBoolean("gentle", v).apply()
 }
 
 object AlarmScheduler {
     const val ACTION_FIRE = "fr.webradio.app.ALARM_FIRE"
+    const val ACTION_SNOOZE_FIRE = "fr.webradio.app.ALARM_SNOOZE_FIRE"
+    const val SNOOZE_MINUTES = 10
 
     /** Prochain déclenchement (millisecondes), ou -1 si le réveil est désactivé ou sans station. */
     fun nextTrigger(store: AlarmStore, now: Calendar = Calendar.getInstance()): Long {
@@ -85,18 +92,35 @@ object AlarmScheduler {
         cancel(context)
         val t = nextTrigger(AlarmStore(context))
         if (t < 0) return
+        setExact(context, t, firePending(context))
+    }
+
+    private fun setExact(context: Context, t: Long, pi: PendingIntent) {
         val am = context.getSystemService(Context.ALARM_SERVICE) as AlarmManager
         try {
-            am.setAlarmClock(AlarmManager.AlarmClockInfo(t, showPending(context)), firePending(context))
+            am.setAlarmClock(AlarmManager.AlarmClockInfo(t, showPending(context)), pi)
         } catch (e: SecurityException) {
             // Alarme exacte refusée par le système : on se rabat sur une alarme moins précise (quelques minutes
             // de décalage possibles) plutôt que de planter.
             try {
-                am.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, t, firePending(context))
+                am.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, t, pi)
             } catch (e2: Exception) {
                 // rien de plus possible
             }
         }
+    }
+
+    /** « Répéter » : relance la même radio dans [minutes] minutes (alarme distincte du réveil principal). */
+    fun snooze(context: Context, name: String, url: String, minutes: Int = SNOOZE_MINUTES) {
+        val pi = PendingIntent.getBroadcast(
+            context, 3,
+            Intent(context, AlarmReceiver::class.java)
+                .setAction(ACTION_SNOOZE_FIRE)
+                .putExtra("name", name)
+                .putExtra("url", url),
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+        )
+        setExact(context, System.currentTimeMillis() + minutes * 60_000L, pi)
     }
 
     /** Lance la radio choisie (utilisé à l'heure du réveil et par « Tester maintenant »). */
@@ -123,6 +147,12 @@ class AlarmReceiver : BroadcastReceiver() {
                     if (store.days == 0) store.enabled = false // réveil « une fois » : terminé
                 }
                 AlarmScheduler.schedule(context) // prochaine occurrence si répétition
+            }
+            AlarmScheduler.ACTION_SNOOZE_FIRE -> {
+                val url = intent.getStringExtra("url").orEmpty()
+                if (url.isNotBlank()) {
+                    AlarmScheduler.startPlayback(context, intent.getStringExtra("name").orEmpty(), url)
+                }
             }
             // Android efface les alarmes au redémarrage / après une mise à jour de l'app
             Intent.ACTION_BOOT_COMPLETED, Intent.ACTION_MY_PACKAGE_REPLACED -> AlarmScheduler.schedule(context)

@@ -10,6 +10,8 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -74,7 +76,7 @@ internal fun countryLabel(cc: String): String? {
 
 /** En-tête : titre, slogan, bouton « ajouter une station » et accès aux paramètres. */
 @Composable
-fun Header(onAdd: () -> Unit, onSettings: () -> Unit) {
+fun Header(musicMode: Boolean, onSwitchMode: () -> Unit, onAdd: () -> Unit, onSettings: () -> Unit) {
     val colors = MaterialTheme.colorScheme
     Row(
         modifier = Modifier
@@ -83,20 +85,47 @@ fun Header(onAdd: () -> Unit, onSettings: () -> Unit) {
             .padding(start = 20.dp, end = 10.dp, top = 12.dp, bottom = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Column(modifier = Modifier.weight(1f)) {
+        Column(
+            modifier = Modifier
+                .weight(1f)
+                .pointerInput(Unit) {
+                    var dx = 0f
+                    detectHorizontalDragGestures(
+                        onDragStart = { dx = 0f },
+                        onDragEnd = { if (kotlin.math.abs(dx) > 60f) onSwitchMode() },
+                    ) { _, d -> dx += d }
+                },
+        ) {
+            Row(verticalAlignment = Alignment.Bottom) {
+                Text(
+                    if (musicMode) "Musique" else "WebRadio",
+                    color = colors.onBackground,
+                    fontSize = 30.sp,
+                    fontWeight = FontWeight.Black,
+                    maxLines = 1,
+                )
+                Spacer(Modifier.width(10.dp))
+                Text(
+                    if (musicMode) "WebRadio" else "Musique",
+                    color = colors.primary,
+                    fontSize = 15.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 1,
+                    modifier = Modifier
+                        .padding(bottom = 5.dp)
+                        .clip(RoundedCornerShape(50))
+                        .background(colors.primaryContainer)
+                        .clickable(onClick = onSwitchMode)
+                        .padding(horizontal = 10.dp, vertical = 3.dp),
+                )
+            }
             Text(
-                "WebRadio",
-                color = colors.onBackground,
-                fontSize = 30.sp,
-                fontWeight = FontWeight.Black,
-            )
-            Text(
-                "Radios du monde · sans pub · sans traceur",
+                if (musicMode) "Votre musique · sur l'appareil · sans traceur" else "Radios du monde · sans pub · sans traceur",
                 color = colors.onSurfaceVariant,
                 style = MaterialTheme.typography.bodySmall,
             )
         }
-        Box(
+        if (!musicMode) Box(
             modifier = Modifier
                 .size(46.dp)
                 .clip(CircleShape)
@@ -303,6 +332,7 @@ fun MiniPlayer(
     onRepair: (() -> Unit)? = null,
     sleepLabel: String? = null,
     onSleep: (() -> Unit)? = null,
+    showFavorite: Boolean = true,
 ) {
     val accent = accentOf(station)
     val shape = RoundedCornerShape(30.dp)
@@ -377,7 +407,7 @@ fun MiniPlayer(
                         .padding(horizontal = 12.dp, vertical = 7.dp),
                 )
             }
-            IconButton(onClick = onToggleFavorite) {
+            if (showFavorite) IconButton(onClick = onToggleFavorite) {
                 Icon(
                     if (favorite) Icons.Default.Favorite else Icons.Default.FavoriteBorder,
                     contentDescription = if (favorite) "Retirer des favoris" else "Ajouter aux favoris",

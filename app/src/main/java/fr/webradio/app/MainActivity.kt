@@ -97,6 +97,8 @@ class MainActivity : ComponentActivity() {
 
         val store = StationStore(applicationContext)
         LogoIndex.init(applicationContext)
+        MusicLibrary.init(applicationContext)
+        Resume.init(applicationContext)
         AppSettings.directory = store.directoryEnabled()
         AppSettings.allowHttp = store.allowHttp()
         LogoSettings.enabled = store.logosEnabled()
@@ -126,6 +128,10 @@ class MainActivity : ComponentActivity() {
     }
 
     override fun onStop() {
+        // on retient où en est le morceau en cours, pour le reprendre à la réouverture
+        controllerState.value?.let { p ->
+            p.currentMediaItem?.let { if (it.mediaId.startsWith("content:")) Resume.saveTrack(it.mediaId, p.currentPosition) }
+        }
         controllerFuture?.let { MediaController.releaseFuture(it) }
         controllerFuture = null
         controllerState.value = null
@@ -136,6 +142,9 @@ class MainActivity : ComponentActivity() {
 /** Titre en cours envoyé par la radio dans son flux (métadonnées ICY), s'il y en a un. */
 private fun songTitle(p: Player): String? {
     val station = p.currentMediaItem?.mediaMetadata?.title?.toString()?.trim()
+    if (p.currentMediaItem?.mediaId?.startsWith("content:") == true) {
+        return p.mediaMetadata.artist?.toString()?.trim()?.takeIf { it.isNotEmpty() }
+    }
     val title = p.mediaMetadata.title?.toString()?.trim()
     return title?.takeIf { it.isNotEmpty() && it != station }
 }
@@ -146,6 +155,7 @@ fun RadioApp(player: Player?, store: StationStore) {
     var currentUrl by remember { mutableStateOf<String?>(null) }
     var currentStation by remember { mutableStateOf<Station?>(null) }
     var isPlaying by remember { mutableStateOf(false) }
+    var musicMode by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
     var nowPlaying by remember { mutableStateOf<String?>(null) } // « Artiste - Titre » envoyé par la radio (ICY)
     var query by remember { mutableStateOf("") }
@@ -208,6 +218,17 @@ fun RadioApp(player: Player?, store: StationStore) {
             val listener = object : Player.Listener {
                 override fun onIsPlayingChanged(playing: Boolean) {
                     isPlaying = playing
+                    player.currentMediaItem?.let { item ->
+                        if (item.mediaId.startsWith("content:")) {
+                            if (!playing) Resume.saveTrack(item.mediaId, player.currentPosition)
+                        } else if (playing) {
+                            Resume.saveRadio(
+                                item.mediaMetadata.title?.toString() ?: "Radio",
+                                item.mediaId,
+                                currentStation?.takeIf { it.url == item.mediaId }?.cc ?: "",
+                            )
+                        }
+                    }
                     if (playing) {
                         error = null
                         // Le lien de remplacement fonctionne : on le garde sur l'appareil
@@ -225,6 +246,7 @@ fun RadioApp(player: Player?, store: StationStore) {
                 override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
                     currentUrl = mediaItem?.mediaId
                     nowPlaying = songTitle(player)
+                    if (mediaItem != null && mediaItem.mediaId.startsWith("content:")) Resume.saveTrack(mediaItem.mediaId, 0L)
                 }
 
                 override fun onMediaMetadataChanged(mediaMetadata: MediaMetadata) {
@@ -232,7 +254,17 @@ fun RadioApp(player: Player?, store: StationStore) {
                 }
 
                 override fun onPlayerError(e: PlaybackException) {
-                    error = "Flux indisponible"
+                    if (player.currentMediaItem?.mediaId?.startsWith("content:") == true) {
+                        error = "Fichier illisible"
+                        // morceau suivant s'il y en a un
+                        if (player.hasNextMediaItem()) {
+                            player.seekToNextMediaItem()
+                            player.prepare()
+                            player.play()
+                        }
+                    } else {
+                        error = "Flux indisponible"
+                    }
                 }
             }
             player.addListener(listener)
@@ -243,10 +275,20 @@ fun RadioApp(player: Player?, store: StationStore) {
         }
     }
 
+    // À la réouverture, on affiche la dernière radio écoutée (sans la lancer) ; « lecture » la démarre.
+    LaunchedEffect(player) {
+        if (player != null && player.currentMediaItem == null && currentUrl == null) {
+            Resume.radio()?.let {
+                currentStation = it
+                currentUrl = it.url
+            }
+        }
+    }
+
     fun play(station: Station) {
         val p = player ?: return
         error = null
-        if (currentUrl == station.url) {
+        if (currentUrl == station.url && p.currentMediaItem != null) {
             if (p.isPlaying) p.pause() else {
                 if (p.playbackState == Player.STATE_IDLE) p.prepare()
                 p.play()
@@ -258,6 +300,8 @@ fun RadioApp(player: Player?, store: StationStore) {
             .setUri(station.url)
             .setMediaMetadata(MediaMetadata.Builder().setTitle(station.name).build())
             .build()
+        p.shuffleModeEnabled = false
+        p.repeatMode = Player.REPEAT_MODE_OFF
         p.setMediaItem(item)
         p.prepare()
         p.play()
@@ -267,6 +311,11 @@ fun RadioApp(player: Player?, store: StationStore) {
 
     fun toggle() {
         val p = player ?: return
+        if (p.currentMediaItem == null) {
+            // radio retrouvée à la réouverture, pas encore chargée dans le lecteur
+            currentStation?.let { play(it) }
+            return
+        }
         if (p.isPlaying) {
             p.pause()
         } else {
@@ -334,9 +383,10 @@ fun RadioApp(player: Player?, store: StationStore) {
                     error = error,
                     nowPlaying = nowPlaying,
                     favorite = current.url in favUrls,
+                    showFavorite = !current.url.startsWith("content:"),
                     onToggleFavorite = { toggleFavorite(current) },
                     onToggle = { toggle() },
-                    onRepair = { repair() },
+                    onRepair = if (current.url.startsWith("content:")) null else ({ repair() }),
                     sleepLabel = sleepLabel,
                     onSleep = { showSleep = true },
                 )
@@ -352,15 +402,24 @@ fun RadioApp(player: Player?, store: StationStore) {
                 ),
             ) {
                 Header(
+                    musicMode = musicMode,
+                    onSwitchMode = { musicMode = !musicMode },
                     onAdd = { showAdd = true },
                     onSettings = { showSettings = true },
                 )
-                CountryChips(selected = tab, onSelect = { tab = it })
+                if (!musicMode) CountryChips(selected = tab, onSelect = { tab = it })
                 Spacer(Modifier.height(10.dp))
             }
 
             Box(modifier = Modifier.weight(1f).fillMaxSize()) {
-                if (TABS[tab].code == "WORLD") {
+                if (musicMode) {
+                    MusicTab(
+                        player = player,
+                        currentUrl = currentUrl,
+                        isPlaying = isPlaying,
+                        bottomPadding = listBottom,
+                    )
+                } else if (TABS[tab].code == "WORLD") {
                     WorldTab(
                         store = store,
                         currentUrl = currentUrl,
@@ -501,7 +560,16 @@ fun RadioApp(player: Player?, store: StationStore) {
     }
 
 
-    if (showSettings) SettingsScreen(store = store, onBack = { showSettings = false })
+    if (showSettings) {
+        SettingsScreen(
+            store = store,
+            onBack = {
+                showSettings = false
+                stations = store.all() // une restauration a pu changer les listes
+                favorites = store.favorites()
+            },
+        )
+    }
     }
 
     if (showSleep) {

@@ -1,6 +1,8 @@
 package fr.webradio.app
 
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -127,6 +129,7 @@ fun SettingsScreen(store: StationStore, onBack: () -> Unit) {
     val uriHandler = LocalUriHandler.current
     val scope = rememberCoroutineScope()
     var logoProgress by remember { mutableStateOf<String?>(null) }
+    var reload by remember { mutableStateOf(0) } // relit le réveil affiché après une restauration
     val version = remember {
         try {
             context.packageManager.getPackageInfo(context.packageName, 0).versionName ?: ""
@@ -245,7 +248,9 @@ fun SettingsScreen(store: StationStore, onBack: () -> Unit) {
                 }
             }
 
-            AlarmSection(store)
+            androidx.compose.runtime.key(reload) { AlarmSection(store) }
+
+            BackupSection(store, onRestored = { reload++ })
 
             Section("À propos") {
                 Column(
@@ -279,6 +284,88 @@ fun SettingsScreen(store: StationStore, onBack: () -> Unit) {
     }
 }
 
+/** Lit un flux en refusant les fichiers de plus de 2 Mo (une sauvegarde WebRadio est toute petite). */
+private fun readCapped(input: java.io.InputStream): String {
+    val out = java.io.ByteArrayOutputStream()
+    val buf = ByteArray(8192)
+    var total = 0
+    while (true) {
+        val n = input.read(buf)
+        if (n < 0) break
+        total += n
+        if (total > 2_000_000) throw java.io.IOException("fichier trop gros")
+        out.write(buf, 0, n)
+    }
+    return out.toString("UTF-8")
+}
+
+/** Sauvegarde / restauration : un fichier .json que l'utilisateur place où il veut (aucun envoi, aucun cloud). */
+@Composable
+private fun BackupSection(store: StationStore, onRestored: () -> Unit) {
+    val colors = MaterialTheme.colorScheme
+    val app = LocalContext.current.applicationContext
+    var message by remember { mutableStateOf<String?>(null) }
+    var pending by remember { mutableStateOf<String?>(null) }
+
+    val export = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { uri ->
+        if (uri != null) {
+            message = try {
+                app.contentResolver.openOutputStream(uri)?.use {
+                    it.write(store.exportJson(AlarmStore(app)).toByteArray(Charsets.UTF_8))
+                }
+                "Sauvegarde enregistrée."
+            } catch (e: Exception) {
+                "Échec de l'enregistrement."
+            }
+        }
+    }
+    val restore = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) {
+            try {
+                val text = app.contentResolver.openInputStream(uri)?.use { readCapped(it) }
+                if (text == null) message = "Fichier illisible." else pending = text
+            } catch (e: Exception) {
+                message = "Fichier illisible."
+            }
+        }
+    }
+
+    Section("Sauvegarde") {
+        Text(
+            "Enregistrez vos favoris, vos stations ajoutées, vos réglages et votre réveil dans un fichier, " +
+                "pour les retrouver sur un autre téléphone ou après une réinstallation. " +
+                "Le fichier reste là où vous le placez : l'app n'envoie rien nulle part.",
+            color = colors.onSurfaceVariant,
+            style = MaterialTheme.typography.bodySmall,
+        )
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            FilledTonalButton(onClick = { export.launch("webradio-sauvegarde.json") }) { Text("Enregistrer") }
+            FilledTonalButton(onClick = { restore.launch(arrayOf("application/json", "text/plain", "application/octet-stream")) }) {
+                Text("Restaurer")
+            }
+        }
+        message?.let { Text(it, color = colors.primary, fontWeight = FontWeight.SemiBold) }
+    }
+
+    pending?.let { text ->
+        AlertDialog(
+            onDismissRequest = { pending = null },
+            title = { Text("Restaurer la sauvegarde ?", fontWeight = FontWeight.Black) },
+            text = { Text("Vos favoris, stations ajoutées, réglages et réveil actuels seront remplacés par ceux du fichier.") },
+            confirmButton = {
+                Button(onClick = {
+                    val ok = store.importJson(text, AlarmStore(app))
+                    AlarmScheduler.schedule(app)
+                    message = if (ok) "Sauvegarde restaurée." else "Ce fichier n'est pas une sauvegarde WebRadio."
+                    if (ok) onRestored()
+                    pending = null
+                }) { Text("Restaurer") }
+            },
+            dismissButton = { TextButton(onClick = { pending = null }) { Text("Annuler") } },
+        )
+    }
+}
+
 private val DAY_LABELS = listOf("L", "M", "M", "J", "V", "S", "D")
 
 /** Réveil radio : heure, jours, station. Tout est enregistré sur l'appareil. */
@@ -294,6 +381,7 @@ private fun AlarmSection(store: StationStore) {
     var days by remember { mutableStateOf(alarm.days) }
     var stationName by remember { mutableStateOf(alarm.stationName) }
     var stationUrl by remember { mutableStateOf(alarm.stationUrl) }
+    var gentle by remember { mutableStateOf(alarm.gentle) }
     var picking by remember { mutableStateOf(false) }
     var pickingTime by remember { mutableStateOf(false) }
     var enableAfterPick by remember { mutableStateOf(false) }
@@ -315,7 +403,8 @@ private fun AlarmSection(store: StationStore) {
             title = "Se réveiller en musique",
             explanation = "À l'heure choisie, l'app lance la radio de votre choix, même écran éteint ou app fermée. " +
                 "Tout reste sur l'appareil, rien n'est envoyé : seul le flux de la radio est ouvert. " +
-                "Si le flux ne répond pas, la sonnerie d'alarme du téléphone prend le relais.",
+                "Si le flux ne répond pas, la sonnerie d'alarme du téléphone prend le relais. " +
+                "Une notification propose « Répéter 10 min » et « Arrêter ».",
             checked = enabled,
             onChange = { on ->
                 if (on && stationUrl.isBlank()) {
@@ -381,6 +470,14 @@ private fun AlarmSection(store: StationStore) {
             }
             TextButton(onClick = { picking = true }) { Text("Choisir") }
         }
+
+        SettingRow(
+            title = "Réveil en douceur",
+            explanation = "Le volume monte progressivement pendant 30 secondes. Si le volume des médias est très bas, " +
+                "il est relevé pour que vous entendiez bien le réveil (il n'est jamais baissé).",
+            checked = gentle,
+            onChange = { gentle = it; alarm.gentle = it },
+        )
 
         if (next > 0) {
             Text(
